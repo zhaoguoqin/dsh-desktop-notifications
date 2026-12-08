@@ -1,5 +1,7 @@
 # Desktop notifications · a DeepSeek Harness plugin
 
+[![check](https://github.com/zhaoguoqin/dsh-desktop-notifications/actions/workflows/check.yml/badge.svg)](https://github.com/zhaoguoqin/dsh-desktop-notifications/actions/workflows/check.yml)
+
 English | [中文](README.md)
 
 Raises a Windows notification when a turn finishes, and when a tool call is

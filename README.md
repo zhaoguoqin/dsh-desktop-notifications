@@ -1,5 +1,7 @@
 # 桌面通知 · DeepSeek Harness 插件
 
+[![check](https://github.com/zhaoguoqin/dsh-desktop-notifications/actions/workflows/check.yml/badge.svg)](https://github.com/zhaoguoqin/dsh-desktop-notifications/actions/workflows/check.yml)
+
 [English](README.en.md) | 中文
 
 回合结束时、以及有工具调用等待审批时，让 Windows 弹出通知 —— 即使 Harness 窗口已经最小化或收进系统托盘。
