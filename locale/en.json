@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Desktop notifications",
+    "description": "Shows a Windows notification when a turn finishes or fails, or when a tool call is waiting for your approval. The notification is raised by the Harness Host itself, so it appears while the window is minimized or hidden to the system tray, and it is grouped under the app identity the Desktop installer registered. Requires Windows PowerShell; the toast copy is Chinese. Subagent sessions never notify, and a turn you stopped yourself stays silent. Disabling the plugin stops every notification.",
+    "detail": "docs/DETAIL.md"
+  }
+}

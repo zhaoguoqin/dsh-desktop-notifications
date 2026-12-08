@@ -1,0 +1,24 @@
+name: check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Host module syntax
+        run: node --check index.js
+      - name: Manifest parses
+        run: node -e "JSON.parse(require('node:fs').readFileSync('package.json','utf8'))"
+      - name: Bundle patch and locale files are present
+        run: |
+          test -f cordis.patch.yml
+          test -f locale/en.json
+          test -f locale/zh.json
+          test -f icon.svg
