@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Desktop status light",
+    "description": "An always-on-top traffic light that shows whether the Harness is idle (green), running a turn (red), or waiting for your approval or answer (yellow). Click to open DeepSeek Harness, drag to move, right-click to exit. It is a separate toggle from the notifications."
+  }
+}

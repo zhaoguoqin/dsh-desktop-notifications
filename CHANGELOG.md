@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.0
+
+- Clicking a notification opens or focuses DeepSeek Harness through the `dsh:`
+  protocol the Desktop installer registers.
+- New desktop status light: an always-on-top traffic light (green idle, red
+  turn running, yellow waiting for approval or an answer) that can be dragged,
+  remembers its position, opens the app on click, and exits from its menu.
+- The package now ships two independent Loader rows — *Desktop notifications*
+  and *Desktop status light* — each with its own switch in **Plugins**.
+- Question requests (`user-questions/request`) now notify and turn the light
+  yellow.
+- `engines.dsh` accepts `0.3.0-rc.1` alongside the `0.2.x` line.
+
 ## 1.2.0
 
 - Toast copy follows the system locale (Chinese or English); `DSH_NOTIFY_LOCALE`

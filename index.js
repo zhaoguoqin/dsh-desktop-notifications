@@ -1,14 +1,12 @@
 /**
- * Desktop notifications for DeepSeek Harness.
- *
- * Raises one Windows toast when a turn ends, or when a tool call starts waiting
- * for the user's approval. The toast is handed to the Windows notification
- * platform by a short PowerShell helper, so it appears even when the Harness
- * window is minimized or hidden to the system tray, and it is grouped under the
- * app identity the Desktop installer registered.
+ * Toast half of dsh-desktop-notifications: a Windows notification when a turn
+ * ends, or when a tool call waits for approval or the user's answer. Clicking a
+ * toast opens or focuses the app through the `dsh:` protocol the Desktop
+ * installer registers.
  *
  * Nothing is shown for subagent sessions, and a turn the user stopped
- * themselves stays silent.
+ * themselves stays silent. The traffic-light widget is a separate Loader row
+ * (`dsh-desktop-notifications/widget`) so the two can be toggled independently.
  */
 import { spawn } from 'node:child_process'
 
@@ -32,6 +30,7 @@ const COPY = {
     blocked: '回合被阻止',
     maxTokens: '回合结束 · 达到输出上限',
     approval: '等待审批',
+    question: '需要你的输入',
   },
   en: {
     completed: 'Turn completed',
@@ -39,6 +38,7 @@ const COPY = {
     blocked: 'Turn blocked',
     maxTokens: 'Turn finished · output limit reached',
     approval: 'Approval needed',
+    question: 'Input needed',
   },
 }
 
@@ -50,11 +50,7 @@ const TURN_REASONS = {
   'max-tokens': 'maxTokens',
 }
 
-/**
- * Pick the toast language: `DSH_NOTIFY_LOCALE` when set, otherwise the system
- * locale (Node resolves `Intl` against the operating system).
- * @returns `zh` or `en`.
- */
+/** Toast language: `DSH_NOTIFY_LOCALE` when set, otherwise the system locale. */
 function pickLanguage() {
   const override = process.env.DSH_NOTIFY_LOCALE
   if (typeof override === 'string' && override !== '') {
@@ -81,7 +77,8 @@ function titleOf(phrase) {
 
 /**
  * Static helper: all user text arrives through the environment, so nothing is
- * interpolated into PowerShell source.
+ * interpolated into PowerShell source. `dsh://notify` is the protocol the
+ * Desktop installer registers, so a click opens or focuses the running app.
  */
 const HELPER = `$ErrorActionPreference = 'Stop'
 [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
@@ -89,7 +86,7 @@ const HELPER = `$ErrorActionPreference = 'Stop'
 $title = [System.Security.SecurityElement]::Escape($env:DSH_NOTIFY_TITLE)
 $body = [System.Security.SecurityElement]::Escape($env:DSH_NOTIFY_BODY)
 $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
-$xml.LoadXml('<toast><visual><binding template="ToastGeneric"><text>' + $title + '</text><text>' + $body + '</text></binding></visual></toast>')
+$xml.LoadXml('<toast activationType="protocol" launch="dsh://notify"><visual><binding template="ToastGeneric"><text>' + $title + '</text><text>' + $body + '</text></binding></visual></toast>')
 $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($env:DSH_NOTIFY_APP_ID).Show($toast)
 `
@@ -154,16 +151,18 @@ function sessionLabel(ctx, session, sessionId) {
 }
 
 /**
- * Register the turn-end and approval notifications.
+ * Register the turn-end and waiting notifications.
  * @param ctx - Host plugin context.
  */
 export function apply(ctx) {
+  const logger = ctx.logger('desktop-notifications')
+
   ctx.on('session/event', (session, event) => {
     if (event?.type !== 'turn/end') return
-    const key = TURN_REASONS[event.data?.reason?.kind]
-    if (key === undefined) return
+    const copyKey = TURN_REASONS[event.data?.reason?.kind]
+    if (copyKey === undefined) return
     if (session?.header?.origin === 'subagent') return
-    showToast(ctx, titleOf(TEXT[key]), sessionLabel(ctx, session, session?.id))
+    showToast(ctx, titleOf(TEXT[copyKey]), sessionLabel(ctx, session, session?.id))
   })
 
   // The approval waterfall is answered by a terminal answerer (the Desktop UI
@@ -177,7 +176,18 @@ export function apply(ctx) {
       const body = tool === '' ? label : label === '' ? tool : `${tool} · ${label}`
       showToast(ctx, titleOf(TEXT.approval), body)
     } catch (error) {
-      ctx.logger('desktop-notifications').warn('approval notification failed:', error)
+      logger.warn('approval notification failed:', error)
+    }
+    return next()
+  }, true)
+
+  ctx.on('user-questions/request', (request, next) => {
+    try {
+      const sessionId = request?.agent?.id
+      const label = sessionId === undefined ? '' : sessionLabel(ctx, undefined, sessionId)
+      showToast(ctx, titleOf(TEXT.question), label)
+    } catch (error) {
+      logger.warn('question notification failed:', error)
     }
     return next()
   }, true)

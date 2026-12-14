@@ -13,7 +13,9 @@ jobs:
         with:
           node-version: 20
       - name: Host module syntax
-        run: node --check index.js
+        run: |
+          node --check index.js
+          node --check widget.js
       - name: Manifest parses
         run: node -e "JSON.parse(require('node:fs').readFileSync('package.json','utf8'))"
       - name: Bundle patch and locale files are present
@@ -21,4 +23,10 @@ jobs:
           test -f cordis.patch.yml
           test -f locale/en.json
           test -f locale/zh.json
+          test -f widget/locale/en.json
+          test -f widget/locale/zh.json
+          test -f widget.ps1
           test -f icon.svg
+      - name: Widget script keeps its UTF-8 BOM for Windows PowerShell
+        run: |
+          head -c 3 widget.ps1 | od -An -tx1 | tr -d ' \n' | grep -qi '^efbbbf$'

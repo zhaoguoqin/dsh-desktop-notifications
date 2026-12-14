@@ -2,3 +2,6 @@
     - id: desktop-notifications
       name: dsh-desktop-notifications
       config: {}
+    - id: desktop-widget
+      name: dsh-desktop-notifications/widget
+      config: {}
