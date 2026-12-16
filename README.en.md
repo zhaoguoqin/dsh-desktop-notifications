@@ -33,9 +33,12 @@ The package contains two independent Loader rows, each with its own switch in
 
 A session without a title yet falls back to its working-directory name.
 
-**Clicking a notification opens or focuses DeepSeek Harness** through the
-`dsh:` protocol the Desktop installer registers: a running app comes to the
-front, otherwise it starts. It does not jump to a specific session.
+**Clicking a notification opens or focuses DeepSeek Harness**: the plugin
+registers its own `dsh-notify:` protocol under `HKCU\Software\Classes\dsh-notify`
+(handled by `focus.ps1`), and a click reveals the main window and brings it to
+the front — **including a window hidden to the system tray**. If the app is not
+running, it starts it. The registration is removed when the plugin is disabled.
+It does not jump to a specific session.
 
 ### Status light
 
@@ -74,8 +77,9 @@ the desktop app once.
 - The toast identity comes from the AppUserModelID the installer registers on
   its Start Menu shortcut (`com.deepseek.dsh`); a self-built or portable copy can
   override it with `DSH_NOTIFY_APP_ID`.
-- Clicking depends on the `dsh:` protocol registration; without it, clicks do
-  nothing but notifications still show.
+- Clicking is handled by the plugin's own `dsh-notify:` protocol and `focus.ps1`
+  (`HKCU\Software\Classes\dsh-notify`), not by the installer's `dsh:` protocol;
+  the registration is removed when the plugin is disabled.
 
 ## How it works
 
@@ -91,7 +95,8 @@ Both components are **Host plugins**, independent of a live page:
 3. Hands the toast to WinRT `ToastNotificationManager` through one
    `powershell.exe -EncodedCommand`, using the installer's AUMID. All user text
    travels through environment variables, never inside the script source; the
-   toast uses `activationType="protocol"` with `launch="dsh://notify"`.
+   toast uses `activationType="protocol"` with `launch="dsh-notify://open"`, and
+   the plugin-registered `focus.ps1` handler reveals and focuses the window.
 4. The session label comes from the snapshot returned by
    `ctx.sessionTitle.get(session)`, reading its `.title`.
 

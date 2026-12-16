@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.2
+
+- Clicking a notification now uses the plugin's own `dsh-notify://open`
+  protocol, handled by `focus.ps1`, instead of the app's `dsh://notify`. The
+  plugin's handler reveals the main window directly, so a window hidden to the
+  system tray comes back too — the app's second-instance path left it hidden.
+  The handler is registered under `HKCU\Software\Classes\dsh-notify` while the
+  plugin is enabled and removed when it is disabled.
+- The status light opens the app through the same handler.
+
 ## 1.3.1
 
 - The status light no longer takes keyboard focus: its window uses

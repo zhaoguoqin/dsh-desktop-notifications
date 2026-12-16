@@ -8,7 +8,50 @@
  * themselves stays silent. The traffic-light widget is a separate Loader row
  * (`dsh-desktop-notifications/widget`) so the two can be toggled independently.
  */
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+/** Custom protocol the toast activation runs; handled by focus.ps1. */
+const FOCUS_SCHEME = 'dsh-notify'
+const FOCUS_KEY = `HKCU\\Software\\Classes\\${FOCUS_SCHEME}`
+const FOCUS_SCRIPT = fileURLToPath(new URL('./focus.ps1', import.meta.url))
+const STATE_DIR = join(process.env.LOCALAPPDATA ?? tmpdir(), 'dsh-desktop-notifications')
+const FOCUS_CONFIG = join(STATE_DIR, 'focus.json')
+
+/**
+ * Register the click handler that really brings the app forward.
+ *
+ * The app's own `dsh://` protocol only raises a running instance's window
+ * through Electron's second-instance event; a window hidden to the tray stays
+ * hidden. focus.ps1 instead reveals the main window directly.
+ */
+function registerFocusHandler(logger) {
+  if (process.platform !== 'win32') return
+  try {
+    mkdirSync(STATE_DIR, { recursive: true })
+    writeFileSync(FOCUS_CONFIG, JSON.stringify({ exe: process.execPath }))
+    const powershell = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    const command = `"${powershell}" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "${FOCUS_SCRIPT}"`
+    execFileSync('reg.exe', ['add', FOCUS_KEY, '/ve', '/d', `URL:${FOCUS_SCHEME}`, '/f'], { windowsHide: true })
+    execFileSync('reg.exe', ['add', FOCUS_KEY, '/v', 'URL Protocol', '/d', '', '/f'], { windowsHide: true })
+    execFileSync('reg.exe', ['add', `${FOCUS_KEY}\\shell\\open\\command`, '/ve', '/d', command, '/f'], { windowsHide: true })
+  } catch (error) {
+    logger.warn('could not register the notification click handler:', error)
+  }
+}
+
+/** Remove the click handler this plugin registered. */
+function unregisterFocusHandler(logger) {
+  if (process.platform !== 'win32') return
+  try {
+    execFileSync('reg.exe', ['delete', FOCUS_KEY, '/f'], { windowsHide: true })
+  } catch {
+    // Not registered, or already removed.
+  }
+}
 
 /**
  * AppUserModelID of the toast source.
@@ -77,8 +120,9 @@ function titleOf(phrase) {
 
 /**
  * Static helper: all user text arrives through the environment, so nothing is
- * interpolated into PowerShell source. `dsh://notify` is the protocol the
- * Desktop installer registers, so a click opens or focuses the running app.
+ * interpolated into PowerShell source. The click runs the registered
+ * `dsh-notify://open` handler, which reveals the app window even when it is
+ * hidden to the tray.
  */
 const HELPER = `$ErrorActionPreference = 'Stop'
 [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
@@ -86,7 +130,7 @@ const HELPER = `$ErrorActionPreference = 'Stop'
 $title = [System.Security.SecurityElement]::Escape($env:DSH_NOTIFY_TITLE)
 $body = [System.Security.SecurityElement]::Escape($env:DSH_NOTIFY_BODY)
 $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
-$xml.LoadXml('<toast activationType="protocol" launch="dsh://notify"><visual><binding template="ToastGeneric"><text>' + $title + '</text><text>' + $body + '</text></binding></visual></toast>')
+$xml.LoadXml('<toast activationType="protocol" launch="dsh-notify://open"><visual><binding template="ToastGeneric"><text>' + $title + '</text><text>' + $body + '</text></binding></visual></toast>')
 $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($env:DSH_NOTIFY_APP_ID).Show($toast)
 `
@@ -156,6 +200,11 @@ function sessionLabel(ctx, session, sessionId) {
  */
 export function apply(ctx) {
   const logger = ctx.logger('desktop-notifications')
+
+  ctx.effect(() => {
+    registerFocusHandler(logger)
+    return () => unregisterFocusHandler(logger)
+  }, 'desktop-notifications: focus handler')
 
   ctx.on('session/event', (session, event) => {
     if (event?.type !== 'turn/end') return

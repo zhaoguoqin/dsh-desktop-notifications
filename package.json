@@ -1,6 +1,6 @@
 {
   "name": "dsh-desktop-notifications",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "Windows notifications and a desktop status light for DeepSeek Harness turns and approvals",
   "type": "module",
   "license": "MIT",
@@ -34,6 +34,7 @@
   },
   "files": [
     "index.js",
+    "focus.ps1",
     "widget.js",
     "widget.ps1",
     "widget/locale/*.json",

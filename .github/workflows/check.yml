@@ -26,6 +26,7 @@ jobs:
           test -f widget/locale/en.json
           test -f widget/locale/zh.json
           test -f widget.ps1
+          test -f focus.ps1
           test -f icon.svg
       - name: Widget script keeps its UTF-8 BOM for Windows PowerShell
         run: |

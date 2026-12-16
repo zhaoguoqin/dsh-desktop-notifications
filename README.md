@@ -29,7 +29,7 @@
 
 会话还没有标题时，第二行退回工作目录名。
 
-**点击通知会打开或聚焦 DeepSeek Harness**——走安装包注册的 `dsh:` 协议：应用已运行时把窗口拉到前台，没运行时启动它。它不会定位到具体会话。
+**点击通知会打开或聚焦 DeepSeek Harness**：插件会在 `HKCU\Software\Classes\dsh-notify` 注册自己的 `dsh-notify:` 协议（处理器为 `focus.ps1`），点击时直接把主窗口显示并拉到前台——**包括收进系统托盘的隐藏窗口**。应用没运行时则启动它。插件停用时该注册会被移除。它不会定位到具体会话。
 
 ### 红绿灯
 
@@ -58,7 +58,7 @@ E:\path\to\dsh-desktop-notifications            # 本地目录（绝对路径）
 - Windows 10/11，且 `powershell.exe` 在 `PATH` 上。
 - DeepSeek Harness `0.2.2-rc.x` 或 `0.3.0-rc.x`（`engines.dsh`：`>=0.2.2-rc.3 <0.3.0 || >=0.3.0-rc.1 <0.4.0`）。
 - 通知身份来自安装包在开始菜单快捷方式上注册的 AppUserModelID `com.deepseek.dsh`；自编译/便携版可以用 `DSH_NOTIFY_APP_ID` 覆盖。
-- 点击跳转依赖安装包注册的 `dsh:` 协议；没注册协议的环境里点击无效，但通知照常显示。
+- 点击跳转由插件自己注册的 `dsh-notify:` 协议 + `focus.ps1` 完成（`HKCU\Software\Classes\dsh-notify`），不依赖安装包的 `dsh:` 协议；插件停用时会注销。
 
 ## 工作原理
 
@@ -68,7 +68,7 @@ E:\path\to\dsh-desktop-notifications            # 本地目录（绝对路径）
 
 1. 监听 `session/event` 里的 `turn/end`，按 `reason` 决定是否通知、用哪句文案。
 2. 监听 `approval/request` 和 `user-questions/request` 瀑布，并**必须 `prepend`**：桌面的 UI 是终结型应答者，注册在它后面的监听永远轮不到。
-3. 用一次 `powershell.exe -EncodedCommand` 调 WinRT `ToastNotificationManager`，AUMID 取安装包注册的身份。用户文本全部通过环境变量传入，不拼进脚本；toast 的激活类型是 `protocol`，`launch="dsh://notify"`。
+3. 用一次 `powershell.exe -EncodedCommand` 调 WinRT `ToastNotificationManager`，AUMID 取安装包注册的身份。用户文本全部通过环境变量传入，不拼进脚本；toast 的激活类型是 `protocol`，`launch="dsh-notify://open"`，由插件注册的 `focus.ps1` 处理器把窗口显示并聚焦。
 4. 会话标题取自 `ctx.sessionTitle.get(session)` 返回的快照的 `.title`。
 
 **红绿灯**（`widget.js` + `widget.ps1`）

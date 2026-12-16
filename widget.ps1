@@ -165,12 +165,12 @@ $form.Add_MouseUp({
     }
     return
   }
-  Start-Process 'dsh://notify'
+  Start-Process 'dsh-notify://open'
 })
 
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
 $openItem = $menu.Items.Add('打开 DeepSeek Harness')
-$openItem.Add_Click({ Start-Process 'dsh://notify' })
+$openItem.Add_Click({ Start-Process 'dsh-notify://open' })
 $exitItem = $menu.Items.Add('退出挂件')
 $exitItem.Add_Click({ $form.Close() })
 $form.ContextMenuStrip = $menu
