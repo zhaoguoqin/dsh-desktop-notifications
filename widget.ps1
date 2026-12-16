@@ -4,6 +4,12 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+Add-Type -Namespace DshWidget -Name Native -MemberDefinition @'
+[DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+public static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
+[DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+public static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+'@
 
 $statePath = $env:DSH_WIDGET_STATE
 $posPath = $env:DSH_WIDGET_POSITION
@@ -79,6 +85,12 @@ if ($top -lt $area.Top -or $top -gt $area.Bottom - $height) { $top = $area.Top +
 $form.Left = $left
 $form.Top = $top
 
+# Show status without ever taking focus (WS_EX_NOACTIVATE) and stay out of
+# Alt+Tab (WS_EX_TOOLWINDOW); minimizing the main window must not focus this.
+$null = $form.Handle
+$exStyle = [DshWidget.Native]::GetWindowLongPtr($form.Handle, -20).ToInt64()
+[void][DshWidget.Native]::SetWindowLongPtr($form.Handle, -20, [IntPtr]($exStyle -bor 0x08000000 -bor 0x00000080))
+
 $form.Add_Paint({
   $graphics = $_.Graphics
   $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
@@ -138,6 +150,12 @@ $form.Add_MouseUp({
   if ($_.Button -ne [System.Windows.Forms.MouseButtons]::Left) { return }
   $script:dragging = $false
   if ($script:moved) {
+    # Never leave the light dragged off the visible desktop.
+    $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    if ($form.Left -lt $area.Left) { $form.Left = $area.Left }
+    if ($form.Top -lt $area.Top) { $form.Top = $area.Top }
+    if ($form.Right -gt $area.Right) { $form.Left = $area.Right - $form.Width }
+    if ($form.Bottom -gt $area.Bottom) { $form.Top = $area.Bottom - $form.Height }
     if ($posPath) {
       try {
         @{ x = $form.Left; y = $form.Top } | ConvertTo-Json -Compress | Set-Content -LiteralPath $posPath -Encoding UTF8

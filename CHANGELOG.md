@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.1
+
+- The status light no longer takes keyboard focus: its window uses
+  `WS_EX_NOACTIVATE` and `WS_EX_TOOLWINDOW`, so minimizing the main window
+  keeps focus on the desktop instead of handing it to the light.
+- Dragging the status light off the visible desktop now snaps it back on
+  release instead of saving an off-screen position.
+
 ## 1.3.0
 
 - Clicking a notification opens or focuses DeepSeek Harness through the `dsh:`
