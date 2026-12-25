@@ -33,12 +33,14 @@ The package contains two independent Loader rows, each with its own switch in
 
 A session without a title yet falls back to its working-directory name.
 
-**Clicking a notification opens or focuses DeepSeek Harness**: the plugin
-registers its own `dsh-notify:` protocol under `HKCU\Software\Classes\dsh-notify`
-(handled by `focus.ps1`), and a click reveals the main window and brings it to
-the front — **including a window hidden to the system tray**. If the app is not
-running, it starts it. The registration is removed when the plugin is disabled.
-It does not jump to a specific session.
+**Clicking a notification opens or focuses DeepSeek Harness**: a resident
+PowerShell listener (`toast-listener.ps1`) keeps the ToastNotification objects
+alive and handles the in-process `Activated` event — a click on a toast
+**still visible on screen** runs `focus.ps1`, which reveals the main window and
+brings it to the front (a minimized or tray-hidden window comes back). If the
+app is not running, it starts it. Observed on Windows 10: once the toast has
+moved into the notification center, clicking it may do nothing (a system
+limitation for unpackaged apps). It does not jump to a specific session.
 
 ### Status light
 
@@ -77,9 +79,9 @@ the desktop app once.
 - The toast identity comes from the AppUserModelID the installer registers on
   its Start Menu shortcut (`com.deepseek.dsh`); a self-built or portable copy can
   override it with `DSH_NOTIFY_APP_ID`.
-- Clicking is handled by the plugin's own `dsh-notify:` protocol and `focus.ps1`
-  (`HKCU\Software\Classes\dsh-notify`), not by the installer's `dsh:` protocol;
-  the registration is removed when the plugin is disabled.
+- A toast click is handled by the resident `toast-listener.ps1` (in-process
+  `Activated`) which runs `focus.ps1`; the `dsh-notify:` protocol
+  (`HKCU\Software\Classes\dsh-notify`) is still registered for the status-light click.
 
 ## How it works
 
@@ -92,11 +94,11 @@ Both components are **Host plugins**, independent of a live page:
 2. Listens to the `approval/request` and `user-questions/request` waterfalls
    and **prepends**: the Desktop UI is a terminal answerer, so a listener
    registered after it never runs.
-3. Hands the toast to WinRT `ToastNotificationManager` through one
-   `powershell.exe -EncodedCommand`, using the installer's AUMID. All user text
-   travels through environment variables, never inside the script source; the
-   toast uses `activationType="protocol"` with `launch="dsh-notify://open"`, and
-   the plugin-registered `focus.ps1` handler reveals and focuses the window.
+3. Sends toast requests (JSON, one per line) over stdin to the resident
+   `toast-listener.ps1`, which shows a plain toast through WinRT
+   `ToastNotificationManager` (AUMID from the installer), keeps the object alive
+   and subscribes to `Activated`; a click starts `focus.ps1`, which reveals and
+   focuses the window. User text travels inside the JSON, never in script source.
 4. The session label comes from the snapshot returned by
    `ctx.sessionTitle.get(session)`, reading its `.title`.
 

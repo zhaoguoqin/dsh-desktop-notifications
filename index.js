@@ -1,8 +1,9 @@
 /**
  * Toast half of dsh-desktop-notifications: a Windows notification when a turn
  * ends, or when a tool call waits for approval or the user's answer. Clicking a
- * toast opens or focuses the app through the `dsh:` protocol the Desktop
- * installer registers.
+ * visible toast opens or focuses the app: a resident PowerShell listener keeps
+ * the ToastNotification alive and handles its in-process `Activated` event
+ * (Windows 10 does not deliver protocol activation to unpackaged apps).
  *
  * Nothing is shown for subagent sessions, and a turn the user stopped
  * themselves stays silent. The traffic-light widget is a separate Loader row
@@ -34,7 +35,7 @@ function registerFocusHandler(logger) {
     mkdirSync(STATE_DIR, { recursive: true })
     writeFileSync(FOCUS_CONFIG, JSON.stringify({ exe: process.execPath }))
     const powershell = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-    const command = `"${powershell}" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "${FOCUS_SCRIPT}"`
+    const command = `"${powershell}" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "${FOCUS_SCRIPT}" "%1"`
     execFileSync('reg.exe', ['add', FOCUS_KEY, '/ve', '/d', `URL:${FOCUS_SCHEME}`, '/f'], { windowsHide: true })
     execFileSync('reg.exe', ['add', FOCUS_KEY, '/v', 'URL Protocol', '/d', '', '/f'], { windowsHide: true })
     execFileSync('reg.exe', ['add', `${FOCUS_KEY}\\shell\\open\\command`, '/ve', '/d', command, '/f'], { windowsHide: true })
@@ -119,23 +120,71 @@ function titleOf(phrase) {
 }
 
 /**
- * Static helper: all user text arrives through the environment, so nothing is
- * interpolated into PowerShell source. The click runs the registered
- * `dsh-notify://open` handler, which reveals the app window even when it is
- * hidden to the tray.
+ * Resident toast listener.
+ *
+ * Windows 10 does not deliver protocol activation from a toast to an unpackaged
+ * app, and the COM activator interface has no proxy/stub on that build. What
+ * works is the in-process `Activated` event: show the toast, keep the
+ * ToastNotification objects alive, and handle the click in a process that stays
+ * running. toast-listener.ps1 reads one JSON request per line on stdin and
+ * starts focus.ps1 when a visible toast is clicked.
  */
-const HELPER = `$ErrorActionPreference = 'Stop'
-[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
-[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
-$title = [System.Security.SecurityElement]::Escape($env:DSH_NOTIFY_TITLE)
-$body = [System.Security.SecurityElement]::Escape($env:DSH_NOTIFY_BODY)
-$xml = New-Object Windows.Data.Xml.Dom.XmlDocument
-$xml.LoadXml('<toast activationType="protocol" launch="dsh-notify://open"><visual><binding template="ToastGeneric"><text>' + $title + '</text><text>' + $body + '</text></binding></visual></toast>')
-$toast = New-Object Windows.UI.Notifications.ToastNotification $xml
-[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($env:DSH_NOTIFY_APP_ID).Show($toast)
-`
+const LISTENER_SCRIPT = fileURLToPath(new URL('./toast-listener.ps1', import.meta.url))
+const POWERSHELL = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
 
-const HELPER_COMMAND = Buffer.from(HELPER, 'utf16le').toString('base64')
+/**
+ * Start (lazily) the resident listener and send toasts to it.
+ * @param logger - plugin logger.
+ * @returns object with show(title, body) and dispose().
+ */
+function createToastListener(logger) {
+  let child
+  const start = () => {
+    const c = spawn(POWERSHELL, [
+      '-NoProfile',
+      '-NonInteractive',
+      '-STA',
+      '-WindowStyle', 'Hidden',
+      '-ExecutionPolicy', 'Bypass',
+      '-File', LISTENER_SCRIPT,
+    ], {
+      windowsHide: true,
+      stdio: ['pipe', 'ignore', 'ignore'],
+      env: {
+        ...process.env,
+        DSH_NOTIFY_APP_ID: APP_ID,
+        DSH_NOTIFY_FOCUS: FOCUS_SCRIPT,
+      },
+    })
+    c.on('error', (error) => { logger.warn('toast listener could not start:', error) })
+    c.on('exit', (code) => {
+      if (code !== 0 && code !== null) logger.warn(`toast listener exited with ${String(code)}`)
+      if (child === c) child = undefined
+    })
+    c.stdin.on('error', () => {})
+    return c
+  }
+  return {
+    show(title, body) {
+      try {
+        if (child === undefined) child = start()
+        child.stdin.write(JSON.stringify({ title, body: body === '' ? title : body }) + '\n')
+      } catch (error) {
+        logger.warn('toast listener failed:', error)
+      }
+    },
+    dispose() {
+      try {
+        child?.stdin.end()
+        child?.kill()
+      } catch {}
+      child = undefined
+    },
+  }
+}
+
+/** Set by apply(); showToast forwards to it while the plugin is loaded. */
+let listener
 
 /**
  * Show one toast without blocking the caller.
@@ -146,31 +195,8 @@ const HELPER_COMMAND = Buffer.from(HELPER, 'utf16le').toString('base64')
  */
 function showToast(ctx, title, body) {
   if (process.platform !== 'win32') return
-  const logger = ctx.logger('desktop-notifications')
-  try {
-    const child = spawn('powershell.exe', [
-      '-NoProfile',
-      '-NonInteractive',
-      '-WindowStyle', 'Hidden',
-      '-EncodedCommand', HELPER_COMMAND,
-    ], {
-      windowsHide: true,
-      stdio: 'ignore',
-      env: {
-        ...process.env,
-        DSH_NOTIFY_APP_ID: APP_ID,
-        DSH_NOTIFY_TITLE: title,
-        DSH_NOTIFY_BODY: body === '' ? title : body,
-      },
-    })
-    child.on('error', (error) => { logger.warn('toast helper could not start:', error) })
-    child.on('exit', (code) => {
-      if (code !== 0) logger.warn(`toast helper exited with ${String(code)}`)
-    })
-    child.unref()
-  } catch (error) {
-    logger.warn('toast helper failed:', error)
-  }
+  if (listener === undefined) return
+  listener.show(title, body)
 }
 
 /**
@@ -205,6 +231,14 @@ export function apply(ctx) {
     registerFocusHandler(logger)
     return () => unregisterFocusHandler(logger)
   }, 'desktop-notifications: focus handler')
+
+  listener = createToastListener(logger)
+  ctx.effect(() => {
+    return () => {
+      listener?.dispose()
+      listener = undefined
+    }
+  }, 'desktop-notifications: toast listener')
 
   ctx.on('session/event', (session, event) => {
     if (event?.type !== 'turn/end') return
